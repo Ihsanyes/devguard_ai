@@ -3,13 +3,18 @@ from __future__ import annotations
 from pathlib import Path
 
 from core.file_utils import relative_to_root
-from core.issues import Issue
+from core.issues import Issue, IssueFilter, IssueFilterSettings
 from outputs.formatter import format_issue
 
 
 class TerminalOutput:
-    def __init__(self, project_root: Path) -> None:
+    def __init__(
+        self,
+        project_root: Path,
+        issue_filter_settings: IssueFilterSettings | None = None,
+    ) -> None:
         self.project_root = project_root
+        self.issue_filter = IssueFilter(issue_filter_settings)
 
     def print_startup(self, tool_status: dict[str, str], watching: bool = True) -> None:
         mode = "Watching" if watching else "Scanning"
@@ -17,6 +22,7 @@ class TerminalOutput:
         if tool_status:
             status = ", ".join(f"{tool}={state}" for tool, state in tool_status.items())
             print(f"Static tools: {status}")
+        print(f"Issue filters: {self.issue_filter.describe()}")
         print()
 
     def print_event(self, path: Path, event_type: str) -> None:
@@ -26,10 +32,14 @@ class TerminalOutput:
         print(f"--- DELETED {relative_to_root(path, self.project_root)}")
 
     def print_issues(self, issues: list[Issue]) -> None:
-        if not issues:
-            print("No issues found.\n")
+        result = self.issue_filter.apply(issues)
+        if not result.visible:
+            print("No actionable issues found.\n")
+            if result.suppressed_count and self.issue_filter.settings.show_filter_summary:
+                print(f"Filtered {result.suppressed_count} low/noisy issue(s).\n")
             return
-        for issue in issues:
+        for issue in result.visible:
             print(format_issue(issue, self.project_root))
             print()
-
+        if result.suppressed_count and self.issue_filter.settings.show_filter_summary:
+            print(f"Filtered {result.suppressed_count} low/noisy issue(s).\n")

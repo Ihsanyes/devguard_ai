@@ -8,7 +8,7 @@ from analyzers.ai_analyzer import AIAnalyzer
 from analyzers.static_pipeline import StaticAnalyzerPipeline
 from analyzers.traceback_analyzer import TracebackAnalyzer
 from core.file_utils import discover_source_files, read_text_limited, should_analyze_path
-from core.issues import Issue, dedupe_issues, sort_issues
+from core.issues import Issue, IssueFilter, dedupe_issues, sort_issues
 from django_intelligence.auth_checker import DjangoAuthChecker
 from django_intelligence.permission_checker import DjangoPermissionChecker
 from django_intelligence.queryset_checker import DjangoQuerysetChecker
@@ -23,7 +23,8 @@ from watcher.file_watcher import ProjectFileWatcher
 class DevGuardAgent:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self.output = TerminalOutput(settings.project_root)
+        self.output = TerminalOutput(settings.project_root, settings.issue_filter)
+        self.issue_filter = IssueFilter(settings.issue_filter)
         self.context_manager = ContextManager(settings)
         self.static_pipeline = StaticAnalyzerPipeline(settings)
         self.ai_analyzer = AIAnalyzer(settings, self.context_manager)
@@ -83,7 +84,7 @@ class DevGuardAgent:
         issues.extend(self._run_framework_checks(path, code))
         issues.extend(self.ai_analyzer.analyze(path, code, issues))
 
-        final_issues = sort_issues(dedupe_issues(issues))
+        final_issues = self.issue_filter.filter(sort_issues(dedupe_issues(issues)))
         self.output.print_issues(final_issues)
         return final_issues
 
@@ -92,4 +93,3 @@ class DevGuardAgent:
         for checker in self.framework_checkers:
             issues.extend(checker.analyze(path, code, self.settings.project_root))
         return issues
-

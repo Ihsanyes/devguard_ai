@@ -5,6 +5,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from core.file_utils import DEFAULT_IGNORED_DIRS, DEFAULT_SOURCE_EXTENSIONS
+from core.issues import (
+    DEFAULT_FLAKE8_FORMATTING_CODES,
+    DEFAULT_MYPY_SUPPRESSED_IMPORT_MODULES,
+    IssueFilterSettings,
+)
 
 
 def _bool_env(name: str, default: bool) -> bool:
@@ -28,6 +33,13 @@ def _int_env(name: str, default: int) -> int:
         return default
 
 
+def _csv_env(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return tuple(item.strip() for item in value.split(",") if item.strip())
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     project_root: Path
@@ -43,6 +55,7 @@ class Settings:
     enabled_static_analyzers: tuple[str, ...]
     source_extensions: tuple[str, ...]
     ignored_dirs: tuple[str, ...]
+    issue_filter: IssueFilterSettings
     logs_dir: Path
 
     @classmethod
@@ -54,6 +67,7 @@ class Settings:
         )
         extensions = os.getenv("DEVGUARD_SOURCE_EXTENSIONS")
         ignored_dirs = os.getenv("DEVGUARD_IGNORED_DIRS")
+        default_ignored_dirs = tuple(sorted(set(DEFAULT_IGNORED_DIRS) | {"migrations"}))
         return cls(
             project_root=root,
             debounce_seconds=_float_env("DEVGUARD_DEBOUNCE_SECONDS", 0.75),
@@ -75,12 +89,32 @@ class Settings:
             ),
             ignored_dirs=tuple(
                 item.strip()
-                for item in (ignored_dirs.split(",") if ignored_dirs else DEFAULT_IGNORED_DIRS)
+                for item in (ignored_dirs.split(",") if ignored_dirs else default_ignored_dirs)
                 if item.strip()
+            ),
+            issue_filter=IssueFilterSettings(
+                show_low_severity=_bool_env("DEVGUARD_SHOW_LOW_SEVERITY", False),
+                ignore_migrations=_bool_env("DEVGUARD_IGNORE_MIGRATIONS", True),
+                ignore_formatting_flake8=_bool_env("DEVGUARD_IGNORE_FORMATTING_FLAKE8", True),
+                suppress_django_drf_mypy_imports=_bool_env(
+                    "DEVGUARD_SUPPRESS_DJANGO_DRF_MYPY_IMPORTS",
+                    True,
+                ),
+                actionable_only=_bool_env("DEVGUARD_ACTIONABLE_ONLY", True),
+                preserve_high_critical=_bool_env("DEVGUARD_PRESERVE_HIGH_CRITICAL", True),
+                show_filter_summary=_bool_env("DEVGUARD_SHOW_FILTER_SUMMARY", False),
+                ignored_path_parts=_csv_env("DEVGUARD_IGNORED_ISSUE_PATH_PARTS", ()),
+                flake8_formatting_codes=_csv_env(
+                    "DEVGUARD_FLAKE8_FORMATTING_CODES",
+                    DEFAULT_FLAKE8_FORMATTING_CODES,
+                ),
+                mypy_suppressed_import_modules=_csv_env(
+                    "DEVGUARD_MYPY_SUPPRESSED_IMPORT_MODULES",
+                    DEFAULT_MYPY_SUPPRESSED_IMPORT_MODULES,
+                ),
             ),
             logs_dir=root / "logs",
         )
 
     def with_ai(self, enabled: bool) -> "Settings":
         return replace(self, enable_ai=enabled)
-
