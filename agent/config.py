@@ -4,6 +4,7 @@ import os
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from core.cache import AnalysisCacheSettings
 from core.file_utils import DEFAULT_IGNORED_DIRS, DEFAULT_SOURCE_EXTENSIONS
 from core.issues import (
     DEFAULT_FLAKE8_FORMATTING_CODES,
@@ -57,6 +58,7 @@ class Settings:
     enabled_static_analyzers: tuple[str, ...]
     source_extensions: tuple[str, ...]
     ignored_dirs: tuple[str, ...]
+    cache: AnalysisCacheSettings
     issue_filter: IssueFilterSettings
     logs_dir: Path
 
@@ -70,6 +72,7 @@ class Settings:
         extensions = os.getenv("DEVGUARD_SOURCE_EXTENSIONS")
         ignored_dirs = os.getenv("DEVGUARD_IGNORED_DIRS")
         default_ignored_dirs = tuple(sorted(set(DEFAULT_IGNORED_DIRS) | {"migrations"}))
+        cache_path = os.getenv("DEVGUARD_CACHE_PATH")
         return cls(
             project_root=root,
             debounce_seconds=_float_env("DEVGUARD_DEBOUNCE_SECONDS", 0.75),
@@ -95,6 +98,10 @@ class Settings:
                 item.strip()
                 for item in (ignored_dirs.split(",") if ignored_dirs else default_ignored_dirs)
                 if item.strip()
+            ),
+            cache=AnalysisCacheSettings(
+                enabled=_bool_env("DEVGUARD_CACHE_ENABLED", True),
+                path=Path(cache_path).resolve() if cache_path else root / ".devguard" / "cache.json",
             ),
             issue_filter=IssueFilterSettings(
                 show_low_severity=_bool_env("DEVGUARD_SHOW_LOW_SEVERITY", False),

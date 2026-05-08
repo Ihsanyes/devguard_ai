@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from threading import RLock
 
+from core.cache import CacheStats
 from core.file_utils import relative_to_root
 from core.issues import Issue, IssueFilter, IssueFilterSettings
 from outputs.formatter import format_issue
@@ -44,6 +45,10 @@ class TerminalOutput:
     def print_issues(self, issues: list[Issue]) -> None:
         with self._lock:
             self._print_issues_unlocked(issues)
+
+    def print_cache_stats(self, stats: CacheStats) -> None:
+        with self._lock:
+            print(f"Cache: {stats.summary()}\n")
 
     def _print_issues_unlocked(self, issues: list[Issue]) -> None:
         result = self.issue_filter.apply(issues)

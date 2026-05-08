@@ -9,8 +9,12 @@ env/
 .env
 logs/
 .chroma/
+.devguard/
+tests/cache_workspace/*
+!tests/cache_workspace/.gitkeep
+tmp*/
+workspace_write_probe.txt
 node_modules/
 dist/
 build/
 .DS_Store
-

@@ -139,6 +139,21 @@ class Issue:
     def dedupe_key(self) -> tuple[str, str | None, int | None, str]:
         return (self.source, self.file_path, self.line, self.message.strip().lower())
 
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "severity": self.severity.value,
+            "issue_type": self.issue_type,
+            "message": self.message,
+            "file_path": self.file_path,
+            "line": self.line,
+            "column": self.column,
+            "reason": self.reason,
+            "recommendation": self.recommendation,
+            "code_suggestion": self.code_suggestion,
+            "source": self.source,
+            "metadata": self.metadata,
+        }
+
 
 @dataclass(frozen=True, slots=True)
 class IssueFilterSettings:
