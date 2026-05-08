@@ -61,5 +61,7 @@ class DebouncedEventHandler(FileSystemEventHandler):
     def _run(self, path: Path, event_type: str) -> None:
         with self._lock:
             self._timers.pop(path, None)
-        self.callback(path, event_type)
-
+        try:
+            self.callback(path, event_type)
+        except Exception:
+            return

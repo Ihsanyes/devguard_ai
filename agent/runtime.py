@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from agent.config import Settings
@@ -41,19 +42,27 @@ class DevGuardAgent:
 
     def watch(self) -> None:
         self.output.print_startup(self.static_pipeline.tool_status())
-        watcher = ProjectFileWatcher(self.settings, self.analyze_file)
+        watcher = ProjectFileWatcher(self.settings, self.analyze_file_async)
         watcher.start()
 
     def analyze_project_once(self) -> list[Issue]:
+        return asyncio.run(self.analyze_project_once_async())
+
+    async def analyze_project_once_async(self) -> list[Issue]:
         self.output.print_startup(self.static_pipeline.tool_status(), watching=False)
-        all_issues: list[Issue] = []
-        for path in discover_source_files(
+        files = discover_source_files(
             self.settings.project_root,
             self.settings.source_extensions,
             self.settings.ignored_dirs,
-        ):
-            all_issues.extend(self.analyze_file(path, event_type="scan"))
-        return all_issues
+        )
+        semaphore = asyncio.Semaphore(max(1, self.settings.max_concurrent_file_analyses))
+
+        async def analyze_with_limit(path: Path) -> list[Issue]:
+            async with semaphore:
+                return await self.analyze_file_async(path, event_type="scan")
+
+        results = await asyncio.gather(*(analyze_with_limit(path) for path in files))
+        return [issue for issues in results for issue in issues]
 
     def analyze_traceback_text(self, traceback_text: str) -> list[Issue]:
         issues = self.traceback_analyzer.analyze(traceback_text)
@@ -61,6 +70,9 @@ class DevGuardAgent:
         return issues
 
     def analyze_file(self, path: Path, event_type: str = "modified") -> list[Issue]:
+        return asyncio.run(self.analyze_file_async(path, event_type))
+
+    async def analyze_file_async(self, path: Path, event_type: str = "modified") -> list[Issue]:
         if event_type == "deleted":
             self.output.print_deleted(path)
             return []
@@ -76,17 +88,40 @@ class DevGuardAgent:
         if not path.exists() or not path.is_file():
             return []
 
-        self.output.print_event(path, event_type)
-        code = read_text_limited(path, self.settings.max_file_bytes)
+        code = await asyncio.to_thread(read_text_limited, path, self.settings.max_file_bytes)
 
-        issues: list[Issue] = []
-        issues.extend(self.static_pipeline.analyze(path))
-        issues.extend(self._run_framework_checks(path, code))
-        issues.extend(self.ai_analyzer.analyze(path, code, issues))
+        static_task = asyncio.create_task(self.static_pipeline.analyze_async(path))
+        framework_task = asyncio.create_task(
+            asyncio.to_thread(self._run_framework_checks, path, code)
+        )
+        static_issues, framework_issues = await asyncio.gather(static_task, framework_task)
 
-        final_issues = self.issue_filter.filter(sort_issues(dedupe_issues(issues)))
-        self.output.print_issues(final_issues)
+        pre_ai_issues = [*static_issues, *framework_issues]
+        ai_issues = await self._run_ai_analysis(path, code, pre_ai_issues)
+
+        final_issues = self.issue_filter.filter(
+            sort_issues(dedupe_issues([*pre_ai_issues, *ai_issues]))
+        )
+        self.output.print_analysis(path, event_type, final_issues)
         return final_issues
+
+    async def _run_ai_analysis(
+        self,
+        path: Path,
+        code: str,
+        issues: list[Issue],
+    ) -> list[Issue]:
+        if not self.settings.enable_ai:
+            return []
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(self.ai_analyzer.analyze, path, code, issues),
+                timeout=self.settings.ai_timeout_seconds,
+            )
+        except TimeoutError:
+            return []
+        except Exception:
+            return []
 
     def _run_framework_checks(self, path: Path, code: str) -> list[Issue]:
         issues: list[Issue] = []

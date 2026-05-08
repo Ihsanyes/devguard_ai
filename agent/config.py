@@ -46,6 +46,8 @@ class Settings:
     debounce_seconds: float
     max_file_bytes: int
     static_timeout_seconds: int
+    ai_timeout_seconds: float
+    max_concurrent_file_analyses: int
     related_file_limit: int
     related_context_bytes: int
     openai_api_key: str | None
@@ -73,6 +75,8 @@ class Settings:
             debounce_seconds=_float_env("DEVGUARD_DEBOUNCE_SECONDS", 0.75),
             max_file_bytes=_int_env("DEVGUARD_MAX_FILE_BYTES", 80_000),
             static_timeout_seconds=_int_env("DEVGUARD_STATIC_TIMEOUT_SECONDS", 45),
+            ai_timeout_seconds=_float_env("DEVGUARD_AI_TIMEOUT_SECONDS", 60.0),
+            max_concurrent_file_analyses=_int_env("DEVGUARD_MAX_CONCURRENT_FILE_ANALYSES", 4),
             related_file_limit=_int_env("DEVGUARD_RELATED_FILE_LIMIT", 6),
             related_context_bytes=_int_env("DEVGUARD_RELATED_CONTEXT_BYTES", 12_000),
             openai_api_key=os.getenv("DEVGUARD_OPENAI_API_KEY") or os.getenv("OPENAI_API_KEY"),

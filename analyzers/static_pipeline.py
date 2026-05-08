@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import asyncio
 from pathlib import Path
 from shutil import which
+from threading import Lock
 
 from agent.config import Settings
 from analyzers.bandit_analyzer import BanditAnalyzer
@@ -31,31 +32,53 @@ class StaticAnalyzerPipeline:
         ]
         self.issue_filter = IssueFilter(settings.issue_filter)
         self.last_messages: dict[str, str] = {}
+        self._messages_lock = Lock()
 
     def analyze(self, path: Path) -> list[Issue]:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self.analyze_async(path))
+        raise RuntimeError("StaticAnalyzerPipeline.analyze() cannot run inside an active event loop")
+
+    async def analyze_async(self, path: Path) -> list[Issue]:
         issues: list[Issue] = []
+        tasks = [self._run_analyzer(analyzer, path) for analyzer in self.analyzers]
+        if not tasks:
+            return issues
 
-        with ThreadPoolExecutor(max_workers=len(self.analyzers) or 1) as executor:
-            future_to_analyzer = {
-                executor.submit(analyzer.analyze, path): analyzer
-                for analyzer in self.analyzers
-            }
-
-            for future in as_completed(future_to_analyzer):
-                try:
-                    outcome: AnalyzerOutcome = future.result()
-                except Exception as exc:
-                    analyzer = future_to_analyzer[future]
-                    self.last_messages[analyzer.tool_name] = f"unexpected error: {exc}"
-                    continue
-
-                if outcome.message:
-                    self.last_messages[outcome.tool] = outcome.message
-                if outcome.skipped:
-                    continue
-                issues.extend(outcome.issues)
+        outcomes = await asyncio.gather(*tasks)
+        for outcome in outcomes:
+            if outcome.message:
+                self._record_message(outcome.tool, outcome.message)
+            if outcome.skipped:
+                continue
+            issues.extend(outcome.issues)
 
         return self.issue_filter.filter(issues)
+
+    async def _run_analyzer(self, analyzer: BaseAnalyzer, path: Path) -> AnalyzerOutcome:
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(analyzer.analyze, path),
+                timeout=self.settings.static_timeout_seconds,
+            )
+        except TimeoutError:
+            return AnalyzerOutcome(
+                analyzer.tool_name,
+                skipped=True,
+                message=f"timed out after {self.settings.static_timeout_seconds}s",
+            )
+        except Exception as exc:
+            return AnalyzerOutcome(
+                analyzer.tool_name,
+                skipped=True,
+                message=f"unexpected error: {exc}",
+            )
+
+    def _record_message(self, tool: str, message: str) -> None:
+        with self._messages_lock:
+            self.last_messages[tool] = message
 
     def tool_status(self) -> dict[str, str]:
         status: dict[str, str] = {}
